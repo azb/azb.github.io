@@ -59,3 +59,5 @@ dialog::backdrop{background:#0009}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
 
 #gridOverlay{z-index:1;pointer-events:none}canvas[hidden]{display:none!important}#gridOptions{margin-left:20px;padding-left:9px;border-left:1px solid var(--ui-line,#30343f)}
+
+#gridOverlay{position:absolute;inset:0;z-index:1;pointer-events:none;background-image:linear-gradient(to right,rgba(225,230,255,.95) 1px,transparent 1px),linear-gradient(to bottom,rgba(225,230,255,.95) 1px,transparent 1px);background-position:0 0;background-repeat:repeat}#gridOverlay[hidden]{display:none!important}

@@ -1,6 +1,6 @@
 (() => {
 const {floodFill,replaceColor,rgba,hex,parseHex,paintPixelStroke,constrainShapeEnd,paintPixelShape} = globalThis.AzbPixels;
-const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true}),overlay=$('preview'),pc=overlay.getContext('2d'),gridCanvas=$('gridOverlay'),gridCtx=gridCanvas.getContext('2d');
+const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true}),overlay=$('preview'),pc=overlay.getContext('2d');
 const layer=document.createElement('canvas'),lc=layer.getContext('2d');
 let colors=[[99,102,241,255],[255,255,255,255]],selected=0,tool='brush',zoom=1,drawing=null,history=[],future=[],dirty=false;
 let selection=null,selectDrag=null,clipboard=null;
@@ -24,7 +24,7 @@ function buttons(){selectionButtons();$('undo').disabled=!history.length;$('redo
 function restore(im){resize(im.width,im.height);ctx.putImageData(im,0,0)}
 $('undo').onclick=()=>{if(drawing||selectDrag||!history.length)return;future.push(snapshot());restore(history.pop());dirty=true;buttons()};
 $('redo').onclick=()=>{if(drawing||selectDrag||!future.length)return;history.push(snapshot());restore(future.pop());dirty=true;buttons()};
-function resize(w,h){stopZoom();deselect();canvas.width=overlay.width=gridCanvas.width=layer.width=w;canvas.height=overlay.height=gridCanvas.height=layer.height=h;setZoom();$('dimensions').textContent=`${w} × ${h} px`}
+function resize(w,h){stopZoom();deselect();canvas.width=overlay.width=layer.width=w;canvas.height=overlay.height=layer.height=h;setZoom();$('dimensions').textContent=`${w} × ${h} px`}
 function setZoom(){renderGrid();const preset=[0.5,0.75,1,1.5,2,4,8,16,32,64].includes(zoom);$('customZoom').hidden=preset;$('customZoom').value=String(zoom);$('customZoom').textContent=(Math.round(zoom*1000)/10)+'%';$('zoom').value=String(zoom);document.querySelector('.canvas-wrap').style.width=canvas.width*zoom+'px';document.querySelector('.canvas-wrap').style.height=canvas.height*zoom+'px'}
 let zoomTarget=zoom,zoomFrame=null,zoomAnchor=null,zoomLastTime=0;
 function stopZoom(){if(zoomFrame!==null)cancelAnimationFrame(zoomFrame);zoomFrame=null;zoomTarget=zoom;zoomAnchor=null;}
@@ -251,13 +251,9 @@ for(const corner of ['nw','ne','sw','se']){
 }
 
 function renderGrid(){
-  gridCtx.clearRect(0,0,gridCanvas.width,gridCanvas.height);
-  if(!$('showGrid').checked)return;
-  const step=Number($('gridSize').value)||16;
-  gridCtx.save();gridCtx.beginPath();gridCtx.strokeStyle='rgba(110,120,160,.62)';gridCtx.lineWidth=1/zoom;
-  for(let x=step;x<gridCanvas.width;x+=step){gridCtx.moveTo(x,0);gridCtx.lineTo(x,gridCanvas.height);}
-  for(let y=step;y<gridCanvas.height;y+=step){gridCtx.moveTo(0,y);gridCtx.lineTo(gridCanvas.width,y);}
-  gridCtx.stroke();gridCtx.restore();
+  const grid=$('gridOverlay');
+  const step=(Number($('gridSize').value)||16)*zoom;
+  grid.style.backgroundSize=`${step}px ${step}px`;
 }
 $('showGrid').onchange=()=>{$('gridOverlay').hidden=!$('showGrid').checked;$('gridOptions').hidden=!$('showGrid').checked;renderGrid()};
 $('gridSize').oninput=()=>{$('gridSizeValue').value=$('gridSize').value+' px';renderGrid()};
