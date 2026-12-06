@@ -1,5 +1,5 @@
 (() => {
-const {floodFill,rgba,hex,parseHex,paintPixelStroke,constrainShapeEnd,paintPixelShape} = globalThis.AzbPixels;
+const {floodFill,replaceColor,rgba,hex,parseHex,paintPixelStroke,constrainShapeEnd,paintPixelShape} = globalThis.AzbPixels;
 const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true}),overlay=$('preview'),pc=overlay.getContext('2d');
 const layer=document.createElement('canvas'),lc=layer.getContext('2d');
 let colors=[[99,102,241,255],[255,255,255,255]],selected=0,tool='brush',zoom=1,drawing=null,history=[],future=[],dirty=false;
@@ -7,9 +7,9 @@ let selection=null,selectDrag=null,clipboard=null;
 let resizeDrag=null;
 let floatingSelection=null;
 const selectionBounds=document.createElement('div');selectionBounds.className='selection-bounds';selectionBounds.hidden=true;document.querySelector('.canvas-wrap').append(selectionBounds);
-const tools=[['select','⬚','Select','S'],['brush','⌁','Brush','B'],['pencil','✎','Pencil','P'],['eraser','▱','Eraser','E'],['fill','◩','Fill','F'],['picker','⌾','Picker','I'],['line','╱','Line','L'],['rectangle','□','Rectangle','R'],['ellipse','○','Ellipse','O'],['text','T','Text','T']];
+const tools=[['select','⬚','Select','S'],['brush','⌁','Brush','B'],['pencil','✎','Pencil','P'],['eraser','▱','Eraser','E'],['fill','◩','Fill','F'],['replace','◉','Replace','G'],['picker','⌾','Picker','I'],['line','╱','Line','L'],['rectangle','□','Rectangle','R'],['ellipse','○','Ellipse','O'],['text','T','Text','T']];
 for(const [id,icon,name,key]of tools){const b=document.createElement('button');b.innerHTML=`<span>${icon}</span>${name}`;b.title=`${name} (${key})`;b.dataset.tool=id;b.onclick=()=>setTool(id);$('tools').append(b);}
-function setTool(t){if(drawing||selectDrag)return;if(t!=='select')deselect();tool=t;document.querySelectorAll('[data-tool]').forEach(b=>{b.classList.toggle('active',b.dataset.tool===t);b.setAttribute('aria-pressed',b.dataset.tool===t)});$('status').textContent=`${tools.find(v=>v[0]===t)[2]} · ${t==='select'?'Drag a rectangle; drag inside to move':t==='picker'?'Click to sample RGBA':t==='text'?'Click to place text':t==='fill'?'Click to replace a connected color':'Drag to draw'}`;}
+function setTool(t){if(drawing||selectDrag)return;if(t!=='select')deselect();tool=t;$('replaceOptions').hidden=t!=='replace';document.querySelectorAll('[data-tool]').forEach(b=>{b.classList.toggle('active',b.dataset.tool===t);b.setAttribute('aria-pressed',b.dataset.tool===t)});$('status').textContent=`${tools.find(v=>v[0]===t)[2]} · ${t==='select'?'Drag a rectangle; drag inside to move':t==='picker'?'Click to sample RGBA':t==='text'?'Click to place text':t==='fill'?'Click to replace a connected color':t==='replace'?'Click a color to replace it across the image':'Drag to draw'}`;}
 function syncColor(){const c=colors[selected];$('color').value=hex(c).slice(0,7);$('hex').value=hex(c);['r','g','b','a'].forEach((id,i)=>$(id).value=c[i]);$('alpha').value=c[3];$('opacityValue').textContent=Math.round(c[3]/255*100)+'%';colors.forEach((c,i)=>{$(i?'secondaryColor':'primaryColor').style.background=`linear-gradient(${rgba(c)},${rgba(c)}), repeating-conic-gradient(#ddd 0% 25%,white 0% 50%) 0/12px 12px`;$(i?'secondaryColor':'primaryColor').classList.toggle('active',selected===i);});}
 $('primaryColor').onclick=()=>{selected=0;syncColor()};$('secondaryColor').onclick=()=>{selected=1;syncColor()};$('swap').onclick=()=>{colors.reverse();syncColor()};
 $('color').oninput=e=>{colors[selected]=[...parseHex(e.target.value).slice(0,3),colors[selected][3]];syncColor()};
@@ -152,6 +152,7 @@ overlay.onpointerdown=e=>{stopZoom();if(drawing||selectDrag||![0,2].includes(e.b
   if(tool==='select'){selectionStart(e,p);return}
   if(tool==='picker'){colors[selected]=Array.from(ctx.getImageData(Math.floor(p.x),Math.floor(p.y),1,1).data);syncColor();return}
   if(tool==='fill'){const im=snapshot();if(floodFill(im,Math.floor(p.x),Math.floor(p.y),color)){remember();ctx.putImageData(im,0,0)}return}
+  if(tool==='replace'){const im=snapshot(),target=Array.from(im.data.slice((Math.floor(p.y)*im.width+Math.floor(p.x))*4,(Math.floor(p.y)*im.width+Math.floor(p.x))*4+4));if(replaceColor(im,target,color,+$('replaceTolerance').value)){remember();ctx.putImageData(im,0,0)}return}
   if(tool==='text'){if(!$('text').value)return;remember();ctx.save();ctx.fillStyle=rgba(color);ctx.font=`${Math.max(6,Math.min(300,+$('fontSize').value||36))}px "Segoe UI", sans-serif`;ctx.textBaseline='top';ctx.fillText($('text').value,p.x,p.y);ctx.restore();return}
   remember();drawing={tool,color,shiftKey:e.shiftKey,pixelArt:$('pixelArt').checked,size:tool==='pencil'?1:+$('size').value,style:$('shapeStyle').value,points:[p],before:snapshot()};overlay.setPointerCapture(e.pointerId);renderStroke();
 };

@@ -54,5 +54,14 @@ function paintPixelShape(image,a,b,tool,style,size,color){
   }
 }
 
-globalThis.AzbPixels = { floodFill, rgba, hex, parseHex, paintPixelStroke, constrainShapeEnd, paintPixelShape };
+function replaceColor(image,target,replacement,tolerance=0){
+  const data=image.data;let changed=0;
+  for(let i=0;i<data.length;i+=4){
+    if(Math.max(Math.abs(data[i]-target[0]),Math.abs(data[i+1]-target[1]),Math.abs(data[i+2]-target[2]),Math.abs(data[i+3]-target[3]))>tolerance)continue;
+    if(data[i]===replacement[0]&&data[i+1]===replacement[1]&&data[i+2]===replacement[2]&&data[i+3]===replacement[3])continue;
+    data[i]=replacement[0];data[i+1]=replacement[1];data[i+2]=replacement[2];data[i+3]=replacement[3];changed++;
+  }
+  return changed;
+}
+globalThis.AzbPixels = { floodFill, rgba, hex, parseHex, paintPixelStroke, constrainShapeEnd, paintPixelShape, replaceColor };
 })();
