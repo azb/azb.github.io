@@ -56,7 +56,6 @@
     }
     @media (min-width: 740px) {
       .grid { grid-template-columns: 1fr 1fr; }
-      a.feature { grid-column: 1 / -1; }
     }
     a.card {
       display: flex;
@@ -75,20 +74,9 @@
       border-color: #8a7044;
       outline: none;
     }
-    a.feature {
-      padding: 12px;
-      gap: 14px;
-    }
-    @media (min-width: 740px) {
-      a.feature {
-        display: grid;
-        grid-template-columns: 240px 1fr;
-        align-items: center;
-        gap: 20px;
-      }
-    }
     .shot {
       overflow: hidden;
+      width: 100%;
       border-radius: 12px;
       background: #0c0b09;
       line-height: 0;
@@ -131,7 +119,7 @@
     <h1>WebXR</h1>
     <p class="lede">Apps and games for a headset or a browser. Open one on a Quest, or play the desktop versions with a mouse.</p>
     <div class="grid">
-      <a class="card feature" href="XRFlightSim/">
+      <a class="card" href="XRFlightSim/">
         <div class="shot">
           <img src="flightsim.png" alt="A silver and blue propeller plane on a concrete runway, labeled Player 1" />
         </div>
@@ -154,17 +142,13 @@
       </a>
 
       <a class="card" href="Settlers/">
+        <div class="shot">
+          <img src="settlers.png" alt="Two players seated at a round table around a colorful hex island" />
+        </div>
         <span class="kind">Tabletop</span>
         <h2>Settlers of Catan</h2>
         <p class="blurb">Sit at the island, roll the dice, and race to the victory-point goal. Unofficial fan tabletop.</p>
         <p class="path">/Settlers/</p>
-      </a>
-
-      <a class="card" href="simulacra/">
-        <span class="kind">AR</span>
-        <h2>Simulacra</h2>
-        <p class="blurb">Talk to a companion standing in your room. Type or use the microphone, then enter AR.</p>
-        <p class="path">/simulacra/</p>
       </a>
 
       <a class="card" href="NameTagsXR/">
