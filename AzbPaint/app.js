@@ -1,6 +1,6 @@
 (() => {
 const {floodFill,replaceColor,rgba,hex,parseHex,paintPixelStroke,constrainShapeEnd,paintPixelShape} = globalThis.AzbPixels;
-const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true}),overlay=$('preview'),pc=overlay.getContext('2d');
+const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true}),overlay=$('preview'),pc=overlay.getContext('2d'),gridCanvas=$('gridOverlay'),gridCtx=gridCanvas.getContext('2d');
 const layer=document.createElement('canvas'),lc=layer.getContext('2d');
 let colors=[[99,102,241,255],[255,255,255,255]],selected=0,tool='brush',zoom=1,drawing=null,history=[],future=[],dirty=false;
 let selection=null,selectDrag=null,clipboard=null;
