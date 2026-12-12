@@ -1,12 +1,13 @@
 (() => {
-function floodFill(image, x, y, color) {
+function floodFill(image, x, y, color, tolerance=0) {
   const {width:w,height:h,data:d}=image;
   if(x<0||y<0||x>=w||y>=h)return false;
   const start=(y*w+x)*4, target=Array.from(d.slice(start,start+4));
   if(target.every((v,i)=>v===color[i]))return false;
   const seen=new Uint8Array(w*h),stack=[y*w+x];
+  const matches=k=>Math.max(Math.abs(d[k]-target[0]),Math.abs(d[k+1]-target[1]),Math.abs(d[k+2]-target[2]),Math.abs(d[k+3]-target[3]))<=tolerance;
   while(stack.length){const p=stack.pop();if(seen[p])continue;seen[p]=1;const k=p*4;
-    if(!target.every((v,i)=>d[k+i]===v))continue;
+    if(!matches(k))continue;
     d.set(color,k);const px=p%w,py=Math.floor(p/w);
     if(px>0)stack.push(p-1);if(px<w-1)stack.push(p+1);if(py>0)stack.push(p-w);if(py<h-1)stack.push(p+w);
   }return true;
