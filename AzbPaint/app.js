@@ -317,8 +317,8 @@ const resizeGhost=document.createElement('div');resizeGhost.className='resize-ou
 function previewCanvasResize(e){
   const d=resizeDrag;if(!d)return;
   const dx=Math.round((e.clientX-d.startX)/d.zoom),dy=Math.round((e.clientY-d.startY)/d.zoom);
-  d.w=Math.max(1,Math.min(4096,d.originalW+(d.west?-dx:dx)));
-  d.h=Math.max(1,Math.min(4096,d.originalH+(d.north?-dy:dy)));
+  if(d.width)d.w=Math.max(1,Math.min(4096,d.originalW+(d.west?-dx:dx)));
+  if(d.height)d.h=Math.max(1,Math.min(4096,d.originalH+(d.north?-dy:dy)));
   resizeGhost.style.width=d.w*d.zoom+'px';resizeGhost.style.height=d.h*d.zoom+'px';
   resizeGhost.style.left=(d.west?(d.originalW-d.w)*d.zoom:0)+'px';
   resizeGhost.style.top=(d.north?(d.originalH-d.h)*d.zoom:0)+'px';
@@ -335,13 +335,13 @@ function finishCanvasResize(cancel=false){
   $('dimensions').textContent=canvas.width+' × '+canvas.height+' px';
   $('status').textContent=cancel?'Canvas resize canceled':'Canvas · '+canvas.width+' × '+canvas.height+' px';
 }
-for(const corner of ['nw','ne','sw','se']){
-  const handle=document.createElement('button');handle.className='resize-handle '+corner;
-  handle.title='Drag to resize canvas';handle.setAttribute('aria-label','Resize canvas from '+({nw:'top left',ne:'top right',sw:'bottom left',se:'bottom right'})[corner]);
+for(const edge of ['nw','n','ne','e','se','s','sw','w']){
+  const handle=document.createElement('button');handle.className='resize-handle '+edge;
+  handle.title='Drag to resize canvas';handle.setAttribute('aria-label','Resize canvas from '+({nw:'top left',n:'top',ne:'top right',e:'right',se:'bottom right',s:'bottom',sw:'bottom left',w:'left'})[edge]);
   handle.onpointerdown=e=>{
     stopZoom();
     if(e.button!==0||drawing||selectDrag||resizeDrag)return;e.preventDefault();e.stopPropagation();
-    resizeDrag={handle,pointerId:e.pointerId,startX:e.clientX,startY:e.clientY,zoom,originalW:canvas.width,originalH:canvas.height,w:canvas.width,h:canvas.height,west:corner.includes('w'),north:corner.includes('n')};
+    resizeDrag={handle,pointerId:e.pointerId,startX:e.clientX,startY:e.clientY,zoom,originalW:canvas.width,originalH:canvas.height,w:canvas.width,h:canvas.height,west:edge.includes('w'),north:edge.includes('n'),width:edge!=='n'&&edge!=='s',height:edge!=='w'&&edge!=='e'};
     handle.setPointerCapture(e.pointerId);resizeGhost.hidden=false;previewCanvasResize(e);
   };
   handle.onpointermove=e=>{if(resizeDrag?.handle===handle)previewCanvasResize(e)};
