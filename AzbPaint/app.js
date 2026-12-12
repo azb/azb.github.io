@@ -11,14 +11,12 @@ const lassoIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6.5c2.2
 const tools=[['select','⬚','Select','S'],['lasso',lassoIcon,'Lasso','K'],['brush','⌁','Brush','B'],['pencil','✎','Pencil','P'],['eraser','▱','Eraser','E'],['fill','◩','Fill','F'],['replace','◉','Replace Color','G'],['picker','⌾','Picker','I'],['line','╱','Line','L'],['rectangle','□','Rectangle','R'],['ellipse','○','Ellipse','O'],['text','T','Text','T']];
 for(const [id,icon,name,key]of tools){const b=document.createElement('button');b.innerHTML=`<span>${icon}</span>${name}`;b.title=`${name} (${key})`;b.dataset.tool=id;b.onclick=()=>setTool(id);$('tools').append(b);}
 function setTool(t){if(drawing||selectDrag)return;if(t!=='select'&&t!=='lasso')deselect();tool=t;$('replaceOptions').hidden=t!=='replace';document.querySelectorAll('[data-tool]').forEach(b=>{b.classList.toggle('active',b.dataset.tool===t);b.setAttribute('aria-pressed',b.dataset.tool===t)});const hint=t==='select'?'Drag a rectangle; drag inside to move':t==='lasso'?'Drag a freeform shape; release to close it':t==='picker'?'Click to sample RGBA':t==='text'?'Click to place text':t==='fill'?'Click to replace a connected color':t==='replace'?'Click a color to replace it across the image':'Drag to draw';$('status').textContent=`${tools.find(v=>v[0]===t)[2]} · ${hint}`;}
-function syncColor(){const c=colors[selected];$('color').value=hex(c).slice(0,7);$('hex').value=hex(c);['r','g','b','a'].forEach((id,i)=>$(id).value=c[i]);$('alpha').value=c[3];$('opacityValue').textContent=Math.round(c[3]/255*100)+'%';colors.forEach((c,i)=>{$(i?'secondaryColor':'primaryColor').style.background=`linear-gradient(${rgba(c)},${rgba(c)}), repeating-conic-gradient(#ddd 0% 25%,white 0% 50%) 0/12px 12px`;$(i?'secondaryColor':'primaryColor').classList.toggle('active',selected===i);});}
+function syncColor(){const c=colors[selected];$('color').value=hex(c).slice(0,7);$('hex').value=hex(c);['r','g','b','a'].forEach((id,i)=>$(id).value=c[i]);$('alpha').value=c[3];if(document.activeElement!==$('alphaNumber'))$('alphaNumber').value=c[3];colors.forEach((c,i)=>{$(i?'secondaryColor':'primaryColor').style.background=`linear-gradient(${rgba(c)},${rgba(c)}), repeating-conic-gradient(#ddd 0% 25%,white 0% 50%) 0/12px 12px`;$(i?'secondaryColor':'primaryColor').classList.toggle('active',selected===i);});}
 $('primaryColor').onclick=()=>{selected=0;syncColor()};$('secondaryColor').onclick=()=>{selected=1;syncColor()};$('swap').onclick=()=>{colors.reverse();syncColor()};
 $('color').oninput=e=>{colors[selected]=[...parseHex(e.target.value).slice(0,3),colors[selected][3]];syncColor()};
 $('hex').onchange=e=>{const c=parseHex(e.target.value);if(c)colors[selected]=c;syncColor()};
 ['r','g','b','a'].forEach((id,i)=>$(id).onchange=e=>{colors[selected][i]=Math.max(0,Math.min(255,Math.round(Number(e.target.value)||0)));syncColor()});
-$('alpha').oninput=e=>{colors[selected][3]=+e.target.value;syncColor()};
 for(const value of ['#111827','#64748b','#cbd5e1','#ffffff','#ef4444','#f97316','#f59e0b','#facc15','#84cc16','#22c55e','#14b8a6','#06b6d4','#0ea5e9','#3b82f6','#6366f1','#8b5cf6','#d946ef','#ec4899','#fda4af','#fed7aa','#fef08a','#bbf7d0','#a5f3fc','#c4b5fd']){const b=document.createElement('button');b.style.background=value;b.title=value;b.setAttribute('aria-label',value);b.onclick=()=>{colors[selected]=[...parseHex(value).slice(0,3),colors[selected][3]];syncColor()};$('palette').append(b);}
-$('size').oninput=()=>{$('sizeValue').value=$('size').value+' px'};
 function snapshot(){return ctx.getImageData(0,0,canvas.width,canvas.height)}
 function remember(im){history.push(im||snapshot());while(history.length>20||history.length>1&&history.reduce((s,x)=>s+x.data.byteLength,0)>128*1024*1024)history.shift();future=[];dirty=true;buttons()}
 function buttons(){selectionButtons();$('undo').disabled=!history.length;$('redo').disabled=!future.length}
@@ -376,7 +374,6 @@ function renderGrid(){
   grid.style.backgroundSize=`${step}px ${step}px`;
 }
 $('showGrid').onchange=()=>{$('gridOverlay').hidden=!$('showGrid').checked;$('gridOptions').hidden=!$('showGrid').checked;renderGrid()};
-$('gridSize').oninput=()=>{$('gridSizeValue').value=$('gridSize').value+' px';renderGrid()};
 // Display sampling is independent of the drawing mode; existing artwork stays unchanged.
 canvas.style.imageRendering='pixelated';
 window.addEventListener('keyup',e=>{if(e.key==='Shift'&&drawing&&['rectangle','ellipse'].includes(drawing.tool)){drawing.shiftKey=false;renderStroke();}});
@@ -434,7 +431,7 @@ function shiftSelectionPixels(base,w,h,hue,brightness,transparency,mask,match){
 let colorShift=null,colorShiftFrame=null,colorShiftPos=null,colorShiftDrag=null;
 function shiftSourceColor(){const m=$('shiftSourceColor').value.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);return m?[parseInt(m[1],16),parseInt(m[2],16),parseInt(m[3],16)]:null;}
 function colorShiftAmounts(){const limit=$('limitShiftColor').checked;return {hue:+$('hueShift').value,brightness:+$('brightnessShift').value,transparency:+$('transparencyShift').value,limit,tolerance:limit?+$('shiftTolerance').value:0,color:limit?shiftSourceColor():null}}
-function syncColorShiftLabels(){const a=colorShiftAmounts();$('hueShiftValue').textContent=(a.hue>0?'+':'')+a.hue+'°';$('brightnessShiftValue').textContent=(a.brightness>0?'+':'')+a.brightness+'%';$('transparencyShiftValue').textContent=(a.transparency>0?'+':'')+a.transparency+'%';$('shiftToleranceValue').textContent=$('shiftTolerance').value;$('shiftColorMatch').hidden=!a.limit;}
+function syncColorShiftLabels(){$('shiftColorMatch').hidden=!$('limitShiftColor').checked;}
 function previewColorShift(){
   if(!colorShift||!selection)return;
   const a=colorShiftAmounts(),pixels=shiftSelectionPixels(colorShift.base,colorShift.w,colorShift.h,a.hue,a.brightness,a.transparency,colorShift.mask,a.limit?{color:a.color,tolerance:a.tolerance}:null);
@@ -448,7 +445,7 @@ function showColorShift(){
   if(!selection||drawing||selectDrag||resizeDrag||$('colorShiftDialog').open)return;stopZoom();
   const priorFloating=floatingSelection,f=liftSelection(),before=snapshot();
   colorShift={before,base:new Uint8ClampedArray(f.pixels.data),background:f.background,priorFloating,w:selection.w,h:selection.h,mask:selection.mask};
-  $('hueShift').value=0;$('brightnessShift').value=0;$('transparencyShift').value=0;syncColorShiftLabels();
+  $('hueShift').value=0;$('brightnessShift').value=0;$('transparencyShift').value=0;for(const id of ['hueShift','brightnessShift','transparencyShift'])$(id+'Number').value=0;syncColorShiftLabels();
   $('colorShiftDialog').returnValue='cancel';$('colorShiftDialog').showModal();placeColorShiftDialog();$('hueShift').focus();previewColorShift();
 }
 function placeColorShiftDialog(left,top){
@@ -517,7 +514,28 @@ for(const [presetId,widthId,heightId]of [['canvasSizePreset','canvasWidth','canv
 
 $('canvasResizeCancel').onclick=()=>$('dimensionsDialog').close('cancel');
 $('selectionResizeCancel').onclick=()=>$('selectionSizeDialog').close('cancel');
-for(const id of ['hueShift','brightnessShift','transparencyShift','shiftTolerance','shiftSourceColor'])$(id).oninput=queueColorShift;
+function bindSlider(rangeId,numberId,change){
+  const range=$(rangeId),number=$(numberId);
+  const limits=()=>{const min=+range.min,max=+range.max,step=+range.step||1;return {min,max,step};};
+  range.oninput=()=>{number.value=range.value;if(change)change();};
+  number.oninput=()=>{
+    if(!/^-?\d+$/.test(number.value))return;
+    const {min,max}=limits();let n=+number.value;const clamped=Math.min(max,Math.max(min,n));
+    range.value=String(clamped);if(clamped!==n)number.value=String(clamped);if(change)change();
+  };
+  number.onchange=()=>{
+    if(!/^-?\d+$/.test(number.value)){number.value=range.value;return;}
+    const {min,max,step}=limits();
+    const n=Math.min(max,Math.max(min,step>=1?Math.round(+number.value/step)*step:+number.value));
+    range.value=number.value=String(n);if(change)change();
+  };
+}
+bindSlider('size','sizeNumber');
+bindSlider('gridSize','gridSizeNumber',renderGrid);
+bindSlider('replaceTolerance','replaceToleranceNumber');
+bindSlider('alpha','alphaNumber',()=>{colors[selected][3]=+$('alpha').value;syncColor()});
+for(const id of ['hueShift','brightnessShift','transparencyShift','shiftTolerance'])bindSlider(id,id+'Number',queueColorShift);
+$('shiftSourceColor').oninput=queueColorShift;
 $('limitShiftColor').onchange=()=>{const was=$('colorShiftDialog').open;syncColorShiftLabels();if(was)placeColorShiftDialog();queueColorShift();};
 $('colorShiftDialog').addEventListener('close',()=>finishColorShift($('colorShiftDialog').returnValue==='apply'));
 $('colorShiftCancel').onclick=()=>$('colorShiftDialog').close('cancel');
