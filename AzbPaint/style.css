@@ -32,6 +32,7 @@ select option{background:#191b22;color:var(--ui-text)}
 #tools button{background:#171920;border-color:#30343f;color:var(--ui-text)}
 #tools button:hover{background:#252834}
 #tools button.active{background:#302e50;border-color:#625de6;color:#c8c5ff}
+#tools button span svg{display:block;width:22px;height:22px}
 .tool-options{border-color:var(--ui-line)}
 output{color:#d4d7e2}
 input[type=range]{accent-color:#8c88ff}
@@ -54,6 +55,7 @@ dialog::backdrop{background:#0009}
 .selection-handle{border-color:#36b5a8}
 .selection-handle:hover{background:#244b4a}
 .selection-bounds{border-color:#7773eb}
+.selection-bounds.freeform{border:0;outline:none}
 .resize-outline{border-color:#8c88ff;box-shadow:0 0 0 1px #111318}
 #replaceOptions small{color:var(--ui-dim)}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}

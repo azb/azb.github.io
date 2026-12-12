@@ -3,13 +3,14 @@ const {floodFill,replaceColor,rgba,hex,parseHex,paintPixelStroke,constrainShapeE
 const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true}),overlay=$('preview'),pc=overlay.getContext('2d');
 const layer=document.createElement('canvas'),lc=layer.getContext('2d');
 let colors=[[99,102,241,255],[255,255,255,255]],selected=0,tool='brush',zoom=1,drawing=null,history=[],future=[],dirty=false;
-let selection=null,selectDrag=null,clipboard=null;
+let selection=null,selectDrag=null,clipboard=null,clipboardShape=null;
 let resizeDrag=null;
 let floatingSelection=null;
 const selectionBounds=document.createElement('div');selectionBounds.className='selection-bounds';selectionBounds.hidden=true;document.querySelector('.canvas-wrap').append(selectionBounds);
-const tools=[['select','⬚','Select','S'],['brush','⌁','Brush','B'],['pencil','✎','Pencil','P'],['eraser','▱','Eraser','E'],['fill','◩','Fill','F'],['replace','◉','Replace Color','G'],['picker','⌾','Picker','I'],['line','╱','Line','L'],['rectangle','□','Rectangle','R'],['ellipse','○','Ellipse','O'],['text','T','Text','T']];
+const lassoIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6.5c2.2-2.4 7-2.6 9.2.2 1.8 2.2 2.6 2.4 3.2 4.6.8 2.8-.6 5-2.8 6-2.4 1.1-3.2 3.2-5.8 3.2-2.8 0-4-.8-5.2-2.6-1.4-2 .4-4.4 1.8-6.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2.2 1.8"/></svg>';
+const tools=[['select','⬚','Select','S'],['lasso',lassoIcon,'Lasso','K'],['brush','⌁','Brush','B'],['pencil','✎','Pencil','P'],['eraser','▱','Eraser','E'],['fill','◩','Fill','F'],['replace','◉','Replace Color','G'],['picker','⌾','Picker','I'],['line','╱','Line','L'],['rectangle','□','Rectangle','R'],['ellipse','○','Ellipse','O'],['text','T','Text','T']];
 for(const [id,icon,name,key]of tools){const b=document.createElement('button');b.innerHTML=`<span>${icon}</span>${name}`;b.title=`${name} (${key})`;b.dataset.tool=id;b.onclick=()=>setTool(id);$('tools').append(b);}
-function setTool(t){if(drawing||selectDrag)return;if(t!=='select')deselect();tool=t;$('replaceOptions').hidden=t!=='replace';document.querySelectorAll('[data-tool]').forEach(b=>{b.classList.toggle('active',b.dataset.tool===t);b.setAttribute('aria-pressed',b.dataset.tool===t)});$('status').textContent=`${tools.find(v=>v[0]===t)[2]} · ${t==='select'?'Drag a rectangle; drag inside to move':t==='picker'?'Click to sample RGBA':t==='text'?'Click to place text':t==='fill'?'Click to replace a connected color':t==='replace'?'Click a color to replace it across the image':'Drag to draw'}`;}
+function setTool(t){if(drawing||selectDrag)return;if(t!=='select'&&t!=='lasso')deselect();tool=t;$('replaceOptions').hidden=t!=='replace';document.querySelectorAll('[data-tool]').forEach(b=>{b.classList.toggle('active',b.dataset.tool===t);b.setAttribute('aria-pressed',b.dataset.tool===t)});const hint=t==='select'?'Drag a rectangle; drag inside to move':t==='lasso'?'Drag a freeform shape; release to close it':t==='picker'?'Click to sample RGBA':t==='text'?'Click to place text':t==='fill'?'Click to replace a connected color':t==='replace'?'Click a color to replace it across the image':'Drag to draw';$('status').textContent=`${tools.find(v=>v[0]===t)[2]} · ${hint}`;}
 function syncColor(){const c=colors[selected];$('color').value=hex(c).slice(0,7);$('hex').value=hex(c);['r','g','b','a'].forEach((id,i)=>$(id).value=c[i]);$('alpha').value=c[3];$('opacityValue').textContent=Math.round(c[3]/255*100)+'%';colors.forEach((c,i)=>{$(i?'secondaryColor':'primaryColor').style.background=`linear-gradient(${rgba(c)},${rgba(c)}), repeating-conic-gradient(#ddd 0% 25%,white 0% 50%) 0/12px 12px`;$(i?'secondaryColor':'primaryColor').classList.toggle('active',selected===i);});}
 $('primaryColor').onclick=()=>{selected=0;syncColor()};$('secondaryColor').onclick=()=>{selected=1;syncColor()};$('swap').onclick=()=>{colors.reverse();syncColor()};
 $('color').oninput=e=>{colors[selected]=[...parseHex(e.target.value).slice(0,3),colors[selected][3]];syncColor()};
@@ -60,12 +61,119 @@ function renderStroke(){const d=drawing;lc.clearRect(0,0,layer.width,layer.heigh
   ctx.putImageData(d.before,0,0);ctx.save();ctx.globalCompositeOperation=d.tool==='eraser'?'destination-out':'source-over';ctx.drawImage(layer,0,0);ctx.restore();
 }
 
+function selectionContains(s,x,y){
+  if(!s)return false;
+  const px=Math.floor(x),py=Math.floor(y);
+  if(px<s.x||py<s.y||px>=s.x+s.w||py>=s.y+s.h)return false;
+  return !s.mask||!!s.mask[(py-s.y)*s.w+(px-s.x)];
+}
+function applyMaskAlpha(pixels,mask){
+  if(!mask)return pixels;
+  const data=pixels.data;
+  for(let i=0;i<mask.length;i++)if(!mask[i])data[i*4+3]=0;
+  return pixels;
+}
+function punchHole(s){
+  if(!s.mask){ctx.clearRect(s.x,s.y,s.w,s.h);return;}
+  const img=ctx.getImageData(s.x,s.y,s.w,s.h),data=img.data;
+  for(let i=0;i<s.mask.length;i++)if(s.mask[i])data[i*4+3]=0;
+  ctx.putImageData(img,s.x,s.y);
+}
+function makeMaskStamp(mask,w,h){
+  const stamp=document.createElement('canvas');stamp.width=w;stamp.height=h;
+  const c=stamp.getContext('2d'),img=c.createImageData(w,h);
+  for(let i=0;i<mask.length;i++)if(mask[i])img.data[i*4+3]=255;
+  c.putImageData(img,0,0);return stamp;
+}
+function readMask(source){
+  const data=source.getContext('2d').getImageData(0,0,source.width,source.height).data,next=new Uint8Array(source.width*source.height);
+  let count=0;
+  for(let i=0;i<next.length;i++){next[i]=data[i*4+3]>127?1:0;count+=next[i];}
+  if(!count)next.fill(1);return next;
+}
+function transformMask(mask,sw,sh,action,dw,dh){
+  if(!mask)return null;
+  if(action==='invert')return mask;
+  const src=makeMaskStamp(mask,sw,sh),dst=document.createElement('canvas');dst.width=dw;dst.height=dh;
+  const c=dst.getContext('2d');c.imageSmoothingEnabled=false;
+  if(action==='rotateRight'){c.translate(dw,0);c.rotate(Math.PI/2);}
+  else if(action==='rotateLeft'){c.translate(0,dh);c.rotate(-Math.PI/2);}
+  else if(action==='flipHorizontal'){c.translate(dw,0);c.scale(-1,1);}
+  else if(action==='flipVertical'){c.translate(0,dh);c.scale(1,-1);}
+  c.drawImage(src,0,0,action==='resize'?dw:src.width,action==='resize'?dh:src.height);
+  return readMask(dst);
+}
+function scaleMask(mask,sw,sh,dw,dh){
+  if(!mask)return null;
+  if(sw===dw&&sh===dh)return new Uint8Array(mask);
+  return transformMask(mask,sw,sh,'resize',dw,dh);
+}
+function transformPath(path,sw,sh,action,dw,dh){
+  if(!path||action==='invert')return path||null;
+  return path.map(p=>action==='rotateRight'?{x:sh-p.y,y:p.x}:action==='rotateLeft'?{x:p.y,y:sw-p.x}:action==='flipHorizontal'?{x:sw-p.x,y:p.y}:action==='flipVertical'?{x:p.x,y:sh-p.y}:{x:p.x*dw/sw,y:p.y*dh/sh});
+}
+function cloneShape(s){
+  if(!s?.mask)return null;
+  return {mask:new Uint8Array(s.mask),path:s.path&&s.path.map(p=>({x:p.x,y:p.y}))};
+}
+function lassoPoint(e){
+  const p=point(e,true);
+  p.x=Math.max(0,Math.min(canvas.width,p.x));p.y=Math.max(0,Math.min(canvas.height,p.y));
+  if($('pixelArt').checked){p.x=Math.round(p.x);p.y=Math.round(p.y);}
+  return p;
+}
+function maskFromPolygon(points){
+  if(points.length<3)return null;
+  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+  for(const p of points){minX=Math.min(minX,p.x);minY=Math.min(minY,p.y);maxX=Math.max(maxX,p.x);maxY=Math.max(maxY,p.y);}
+  const x0=Math.max(0,Math.floor(minX)),y0=Math.max(0,Math.floor(minY));
+  const x1=Math.min(canvas.width,Math.ceil(maxX)),y1=Math.min(canvas.height,Math.ceil(maxY));
+  const w=x1-x0,h=y1-y0;
+  if(w<1||h<1)return null;
+  const mask=new Uint8Array(w*h);let count=0,n=points.length;
+  for(let py=0;py<h;py++){
+    const y=y0+py+0.5,xs=[];
+    for(let i=0;i<n;i++){
+      const a=points[i],b=points[(i+1)%n];
+      if(a.y===b.y)continue;
+      const ymin=a.y<b.y?a.y:b.y,ymax=a.y<b.y?b.y:a.y;
+      if(y<ymin||y>=ymax)continue;
+      xs.push(a.x+(y-a.y)/(b.y-a.y)*(b.x-a.x));
+    }
+    xs.sort((a,b)=>a-b);
+    for(let i=0;i+1<xs.length;i+=2){
+      const left=Math.max(0,Math.ceil(xs[i]-x0-0.5-1e-6)),right=Math.min(w-1,Math.floor(xs[i+1]-x0-0.5+1e-6));
+      for(let px=left;px<=right;px++){mask[py*w+px]=1;count++;}
+    }
+  }
+  if(!count)return null;
+  const path=points.map(p=>({x:p.x-x0,y:p.y-y0}));
+  return {x:x0,y:y0,w,h,mask,path,maskStamp:makeMaskStamp(mask,w,h)};
+}
+function strokeMarch(build){
+  pc.save();pc.beginPath();pc.lineWidth=1/zoom;pc.lineJoin='round';pc.lineCap='round';build();
+  pc.strokeStyle='white';pc.stroke();pc.setLineDash([5/zoom,4/zoom]);pc.strokeStyle='#4244bb';pc.stroke();pc.restore();
+}
+function strokeSelectionOutline(s){
+  strokeMarch(()=>{
+    if(s.path&&s.path.length>1){
+      pc.moveTo(s.x+s.path[0].x,s.y+s.path[0].y);
+      for(let i=1;i<s.path.length;i++)pc.lineTo(s.x+s.path[i].x,s.y+s.path[i].y);
+      pc.closePath();
+    }else pc.rect(s.x+.5/zoom,s.y+.5/zoom,Math.max(0,s.w-1/zoom),Math.max(0,s.h-1/zoom));
+  });
+}
+function strokeLassoPreview(pts){
+  if(!pts.length)return;
+  strokeMarch(()=>{pc.moveTo(pts[0].x,pts[0].y);for(let i=1;i<pts.length;i++)pc.lineTo(pts[i].x,pts[i].y);});
+  if(pts.length>1){pc.save();pc.globalAlpha=.5;pc.lineWidth=1/zoom;pc.setLineDash([4/zoom,3/zoom]);pc.strokeStyle='#4244bb';pc.beginPath();pc.moveTo(pts.at(-1).x,pts.at(-1).y);pc.lineTo(pts[0].x,pts[0].y);pc.stroke();pc.restore();}
+}
 function selectionButtons(){for(const id of ['copy','cut','deleteSelection','deselect'])$(id).disabled=!selection||!!selectDrag;}
-function outline(){pc.clearRect(0,0,overlay.width,overlay.height);if(selection){pc.save();pc.lineWidth=1/zoom;pc.strokeStyle='white';pc.strokeRect(selection.x+.5/zoom,selection.y+.5/zoom,selection.w-1/zoom,selection.h-1/zoom);pc.setLineDash([5/zoom,4/zoom]);pc.strokeStyle='#4244bb';pc.strokeRect(selection.x+.5/zoom,selection.y+.5/zoom,selection.w-1/zoom,selection.h-1/zoom);pc.restore();}selectionBounds.hidden=!selection;if(selection){selectionBounds.style.left=selection.x*zoom+'px';selectionBounds.style.top=selection.y*zoom+'px';selectionBounds.style.width=selection.w*zoom+'px';selectionBounds.style.height=selection.h*zoom+'px';}selectionButtons();}
+function outline(){pc.clearRect(0,0,overlay.width,overlay.height);if(selection)strokeSelectionOutline(selection);if(selectDrag?.mode==='lasso')strokeLassoPreview(selectDrag.points);selectionBounds.hidden=!selection;selectionBounds.classList.toggle('freeform',!!selection?.path);if(selection){selectionBounds.style.left=selection.x*zoom+'px';selectionBounds.style.top=selection.y*zoom+'px';selectionBounds.style.width=selection.w*zoom+'px';selectionBounds.style.height=selection.h*zoom+'px';}selectionButtons();}
 function deselect(){if(selectDrag)return;selection=null;floatingSelection=null;outline();}
 function selectAll(){if(drawing||selectDrag)return;setTool('select');deselect();selection={x:0,y:0,w:canvas.width,h:canvas.height};outline();}
-function deleteSelection(){if(!selection||drawing||selectDrag)return;remember();if(floatingSelection)ctx.putImageData(floatingSelection.background,0,0);else ctx.clearRect(selection.x,selection.y,selection.w,selection.h);deselect();}
-async function copySelection(cut=false){if(!selection||drawing||selectDrag)return;const s={...selection};clipboard=floatingSelection?floatingSelection.pixels:ctx.getImageData(s.x,s.y,s.w,s.h);const temp=document.createElement('canvas');temp.width=s.w;temp.height=s.h;temp.getContext('2d').putImageData(clipboard,0,0);const blobPromise=new Promise(resolve=>temp.toBlob(resolve,'image/png'));
+function deleteSelection(){if(!selection||drawing||selectDrag)return;remember();if(floatingSelection)ctx.putImageData(floatingSelection.background,0,0);else punchHole(selection);deselect();}
+async function copySelection(cut=false){if(!selection||drawing||selectDrag)return;const s={...selection};clipboard=floatingSelection?floatingSelection.pixels:applyMaskAlpha(ctx.getImageData(s.x,s.y,s.w,s.h),s.mask);clipboardShape=cloneShape(s);const temp=document.createElement('canvas');temp.width=s.w;temp.height=s.h;temp.getContext('2d').putImageData(clipboard,0,0);const blobPromise=new Promise(resolve=>temp.toBlob(resolve,'image/png'));
   // Capture/cut synchronously so a clipboard permission prompt cannot change the target.
   if(cut)deleteSelection();
   try{if(!navigator.clipboard?.write||!globalThis.ClipboardItem)throw Error();await navigator.clipboard.write([new ClipboardItem({'image/png':blobPromise})]);$('status').textContent=cut?'Selection cut to clipboard':'Selection copied to clipboard';}
@@ -73,28 +181,33 @@ async function copySelection(cut=false){if(!selection||drawing||selectDrag)retur
 }
 
 function makeSelectionStamp(pixels){const stamp=document.createElement('canvas');stamp.width=pixels.width;stamp.height=pixels.height;stamp.getContext('2d').putImageData(pixels,0,0);return stamp;}
-function blendSelection(pixels,x,y,mode,stamp){
-  if(mode==='replace'){ctx.putImageData(pixels,x,y);return;}
-  ctx.save();ctx.globalCompositeOperation=mode;ctx.globalAlpha=1;
-  ctx.drawImage(stamp||makeSelectionStamp(pixels),x,y);ctx.restore();
+function blendSelection(pixels,x,y,mode,stamp,mask,maskStamp){
+  if(mode==='replace'&&!mask){ctx.putImageData(pixels,x,y);return;}
+  const source=stamp||makeSelectionStamp(pixels);
+  ctx.save();ctx.globalAlpha=1;
+  if(mode==='replace'){ctx.globalCompositeOperation='destination-out';ctx.drawImage(maskStamp||makeMaskStamp(mask,pixels.width,pixels.height),x,y);ctx.globalCompositeOperation='source-over';}
+  else ctx.globalCompositeOperation=mode;
+  ctx.drawImage(source,x,y);ctx.restore();
 }
 
-function pastePixels(im){if(drawing||selectDrag)return;setTool('select');deselect();remember();const w=Math.min(im.width,canvas.width),h=Math.min(im.height,canvas.height);const source=makeSelectionStamp(im);const pixels=source.getContext('2d').getImageData(0,0,w,h);floatingSelection={pixels,stamp:makeSelectionStamp(pixels),background:snapshot()};blendSelection(pixels,0,0,$('selectionBlend').value,floatingSelection.stamp);selection={x:0,y:0,w,h};outline();}
+function pastePixels(im,shape){if(drawing||selectDrag)return;setTool('select');deselect();remember();const w=Math.min(im.width,canvas.width),h=Math.min(im.height,canvas.height);const source=makeSelectionStamp(im);const pixels=source.getContext('2d').getImageData(0,0,w,h);const shaped=shape?.mask&&im.width===w&&im.height===h&&shape.mask.length===w*h?shape:null;const maskStamp=shaped?makeMaskStamp(shaped.mask,w,h):null;floatingSelection={pixels,stamp:makeSelectionStamp(pixels),background:snapshot()};blendSelection(pixels,0,0,$('selectionBlend').value,floatingSelection.stamp,shaped?.mask,maskStamp);selection={x:0,y:0,w,h};if(shaped){selection.mask=new Uint8Array(shaped.mask);selection.path=shaped.path&&shaped.path.map(p=>({x:p.x,y:p.y}));selection.maskStamp=maskStamp;}outline();}
 async function pasteBlob(blob){const image=await createImageBitmap(blob);try{if(image.width>4096||image.height>4096)throw Error('Image too large');const temp=document.createElement('canvas');temp.width=image.width;temp.height=image.height;const c=temp.getContext('2d');c.drawImage(image,0,0);pastePixels(c.getImageData(0,0,temp.width,temp.height));}finally{image.close();}}
-function pasteClipboard(){if(drawing||selectDrag||resizeDrag)return;if(clipboard){pastePixels(clipboard);$('status').textContent='Pasted AzbPaint selection · For the system clipboard, press Ctrl+V';}else $('status').textContent='Press Ctrl+V to paste an image from your clipboard (no clipboard permission request).';}
+function pasteClipboard(){if(drawing||selectDrag||resizeDrag)return;if(clipboard){pastePixels(clipboard,clipboardShape);$('status').textContent='Pasted AzbPaint selection · For the system clipboard, press Ctrl+V';}else $('status').textContent='Press Ctrl+V to paste an image from your clipboard (no clipboard permission request).';}
 
-function selectionStart(e,p){
+function selectionStart(e,p,mode){
   stopZoom();
   if(e.button!==0)return;const x=Math.floor(p.x),y=Math.floor(p.y),s=selection;overlay.setPointerCapture(e.pointerId);
-  if(s&&x>=s.x&&x<s.x+s.w&&y>=s.y&&y<s.y+s.h){
+  if(mode==='resize'||(s&&selectionContains(s,x,y))){
     const priorFloating=floatingSelection,before=snapshot();
     if(!floatingSelection){
-      const pixels=ctx.getImageData(s.x,s.y,s.w,s.h);
-      ctx.clearRect(s.x,s.y,s.w,s.h);const background=snapshot();ctx.putImageData(before,0,0);
+      const pixels=applyMaskAlpha(ctx.getImageData(s.x,s.y,s.w,s.h),s.mask);
+      punchHole(s);const background=snapshot();ctx.putImageData(before,0,0);
       floatingSelection={pixels,background,stamp:makeSelectionStamp(pixels)};
     }
-    selectDrag={mode:'move',start:{x,y},original:{...s},before,priorFloating,changed:false,blend:$('selectionBlend').value};
-  }else{floatingSelection=null;selection=null;selectDrag={mode:'select',start:{x,y}};}
+    selectDrag={mode:mode||'move',start:mode==='resize'?{x:p.x,y:p.y}:{x,y},original:{...s},before,priorFloating,changed:false,blend:$('selectionBlend').value};
+    if(mode==='resize')selectDrag.source=floatingSelection;
+  }else if(tool==='lasso'){floatingSelection=null;selection=null;selectDrag={mode:'lasso',points:[lassoPoint(e)]};}
+  else{floatingSelection=null;selection=null;selectDrag={mode:'select',start:{x,y}};}
   selectDrag.pointerId=e.pointerId;outline();
 }
 
@@ -117,24 +230,31 @@ function selectionResizeMove(p,shiftKey){
     const stamp=document.createElement('canvas');stamp.width=next.w;stamp.height=next.h;
     const c=stamp.getContext('2d');c.imageSmoothingEnabled=false;c.drawImage(d.source.stamp,0,0,next.w,next.h);
     const pixels=c.getImageData(0,0,next.w,next.h);
+    if(s.mask){next.mask=scaleMask(s.mask,s.w,s.h,next.w,next.h);next.path=s.path&&s.path.map(pt=>({x:pt.x*next.w/s.w,y:pt.y*next.h/s.h}));next.maskStamp=makeMaskStamp(next.mask,next.w,next.h);}
     floatingSelection={pixels,stamp,background:d.source.background};
-    ctx.putImageData(d.source.background,0,0);blendSelection(pixels,next.x,next.y,d.blend,stamp);selection=next;
+    ctx.putImageData(d.source.background,0,0);blendSelection(pixels,next.x,next.y,d.blend,stamp,next.mask,next.maskStamp);selection=next;
   }
   outline();
 }
 
-function selectionMove(p,shiftKey=false){
+function selectionMove(p,shiftKey=false,force=false){
+  if(selectDrag.mode==='lasso'){
+    const pts=selectDrag.points,last=pts.at(-1),dx=p.x-last.x,dy=p.y-last.y,min=force?1e-4:Math.max(0.15,0.75/zoom);
+    if(dx*dx+dy*dy>=min*min)pts.push({x:p.x,y:p.y});
+    outline();return;
+  }
   if(selectDrag.mode==='resize'){selectionResizeMove(p,shiftKey);return;}
   const d=selectDrag,x=Math.floor(p.x),y=Math.floor(p.y);
   if(d.mode==='select'){selection=x===d.start.x&&y===d.start.y?null:{x:Math.min(x,d.start.x),y:Math.min(y,d.start.y),w:Math.abs(x-d.start.x)+1,h:Math.abs(y-d.start.y)+1};}
   else{const s=d.original,nx=s.x+x-d.start.x,ny=s.y+y-d.start.y;
     if(!d.changed&&(nx!==s.x||ny!==s.y)){remember();d.changed=true;}
-    if(d.changed){const f=floatingSelection;ctx.putImageData(f.background,0,0);blendSelection(f.pixels,nx,ny,d.blend,f.stamp);selection={...s,x:nx,y:ny};}
+    if(d.changed){const f=floatingSelection;ctx.putImageData(f.background,0,0);blendSelection(f.pixels,nx,ny,d.blend,f.stamp,s.mask,s.maskStamp);selection={...s,x:nx,y:ny};}
   }outline();
 }
 function selectionFinish(e,cancel=false){
   if(!selectDrag)return;const d=selectDrag;
   if(cancel){if(d.mode==='move'||d.mode==='resize'){ctx.putImageData(d.before,0,0);selection=d.original;floatingSelection=d.priorFloating;if(d.changed)history.pop();}else{selection=null;floatingSelection=null;}}
+  else if(d.mode==='lasso'){selection=maskFromPolygon(d.points);floatingSelection=null;}
   selectDrag=null;if(overlay.hasPointerCapture(e.pointerId))overlay.releasePointerCapture(e.pointerId);outline();buttons();
 }
 $('copy').onclick=()=>copySelection();$('cut').onclick=()=>copySelection(true);$('paste').onclick=pasteClipboard;$('deleteSelection').onclick=deleteSelection;$('deselect').onclick=deselect;
@@ -143,22 +263,22 @@ window.addEventListener('paste',async e=>{
   if(drawing||selectDrag||resizeDrag){e.preventDefault();return;}
   const item=Array.from(e.clipboardData?.items||[]).find(i=>i.type.startsWith('image/'));
   if(item){e.preventDefault();try{await pasteBlob(item.getAsFile());}catch{$('status').textContent='Could not paste this image (maximum 4096 × 4096).';}}
-  else if(clipboard){e.preventDefault();pastePixels(clipboard);}
+  else if(clipboard){e.preventDefault();pastePixels(clipboard,clipboardShape);}
   else $('status').textContent='No image found in the clipboard. Copy an image, then press Ctrl+V.';
 });
 
 overlay.oncontextmenu=e=>e.preventDefault();
 overlay.onpointerdown=e=>{stopZoom();if(drawing||selectDrag||![0,2].includes(e.button))return;e.preventDefault();const p=point(e),color=[...colors[e.button===2?1:0]];
-  if(tool==='select'){selectionStart(e,p);return}
+  if(tool==='select'||tool==='lasso'){selectionStart(e,p);return}
   if(tool==='picker'){colors[selected]=Array.from(ctx.getImageData(Math.floor(p.x),Math.floor(p.y),1,1).data);syncColor();return}
   if(tool==='fill'){const im=snapshot();if(floodFill(im,Math.floor(p.x),Math.floor(p.y),color)){remember();ctx.putImageData(im,0,0)}return}
   if(tool==='replace'){const im=snapshot(),target=Array.from(im.data.slice((Math.floor(p.y)*im.width+Math.floor(p.x))*4,(Math.floor(p.y)*im.width+Math.floor(p.x))*4+4));if(replaceColor(im,target,color,+$('replaceTolerance').value)){remember();ctx.putImageData(im,0,0)}return}
   if(tool==='text'){if(!$('text').value)return;remember();ctx.save();ctx.fillStyle=rgba(color);ctx.font=`${Math.max(6,Math.min(300,+$('fontSize').value||36))}px "Segoe UI", sans-serif`;ctx.textBaseline='top';ctx.fillText($('text').value,p.x,p.y);ctx.restore();return}
   remember();drawing={tool,color,shiftKey:e.shiftKey,pixelArt:$('pixelArt').checked,size:tool==='pencil'?1:+$('size').value,style:$('shapeStyle').value,points:[p],before:snapshot()};overlay.setPointerCapture(e.pointerId);renderStroke();
 };
-overlay.onpointermove=e=>{const p=point(e,selectDrag?.mode==='move'||selectDrag?.mode==='resize');$('position').textContent=`${Math.floor(p.x)}, ${Math.floor(p.y)}`;if(selectDrag){selectionMove(p,e.shiftKey);return}if(!drawing)return;drawing.shiftKey=e.shiftKey;drawing.points.push(p);renderStroke()};
+overlay.onpointermove=e=>{const p=selectDrag?.mode==='lasso'?lassoPoint(e):point(e,selectDrag?.mode==='move'||selectDrag?.mode==='resize');$('position').textContent=`${Math.floor(p.x)}, ${Math.floor(p.y)}`;if(selectDrag){selectionMove(p,e.shiftKey);return}if(!drawing)return;drawing.shiftKey=e.shiftKey;drawing.points.push(p);renderStroke()};
 function finish(e){if(!drawing)return;drawing=null;lc.clearRect(0,0,layer.width,layer.height);if(overlay.hasPointerCapture(e.pointerId))overlay.releasePointerCapture(e.pointerId)}
-overlay.onpointerup=e=>{if(selectDrag){if(selectDrag.mode==='resize')selectionResizeMove(point(e,true),e.shiftKey);selectionFinish(e);}else{if(drawing&&['rectangle','ellipse','line'].includes(drawing.tool)){drawing.shiftKey=e.shiftKey;drawing.points.push(point(e));renderStroke();}finish(e)}};overlay.onpointercancel=e=>{if(selectDrag){selectionFinish(e,true);return}if(drawing){ctx.putImageData(drawing.before,0,0);history.pop();buttons()}finish(e)};
+overlay.onpointerup=e=>{if(selectDrag){if(selectDrag.mode==='resize')selectionResizeMove(point(e,true),e.shiftKey);else if(selectDrag.mode==='lasso')selectionMove(lassoPoint(e),false,true);selectionFinish(e);}else{if(drawing&&['rectangle','ellipse','line'].includes(drawing.tool)){drawing.shiftKey=e.shiftKey;drawing.points.push(point(e));renderStroke();}finish(e)}};overlay.onpointercancel=e=>{if(selectDrag){selectionFinish(e,true);return}if(drawing){ctx.putImageData(drawing.before,0,0);history.pop();buttons()}finish(e)};
 $('clear').onclick=()=>{if(confirm('Clear the entire canvas? You can undo this.')){deselect();remember();ctx.clearRect(0,0,canvas.width,canvas.height)}};
 $('new').onclick=()=>$('newDialog').showModal();$('newDialog').addEventListener('close',()=>{if($('newDialog').returnValue!=='create')return;remember();resize(Math.max(1,Math.min(4096,+$('width').value||960)),Math.max(1,Math.min(4096,+$('height').value||640)));$('filename').textContent='Untitled.png'});
 $('open').onclick=()=>$('file').click();$('file').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{const image=await createImageBitmap(file);if(image.width>4096||image.height>4096){image.close();alert('Please choose an image up to 4096 × 4096 pixels.');return}if(dirty&&!confirm('Replace your current drawing? You can undo this.')){image.close();return}remember();resize(image.width,image.height);ctx.drawImage(image,0,0);image.close();$('filename').textContent=file.name.replace(/\.[^.]+$/,'')+'.png'}catch{alert('This image could not be opened. Try a PNG, JPEG, or WebP image.')}finally{e.target.value=''}};
@@ -229,9 +349,9 @@ $('dimensionsDialog').addEventListener('close',()=>{
 });
 
 workspace.addEventListener('pointerdown',e=>{
-  if(tool!=='select'||drawing||selectDrag||resizeDrag||e.button!==0||e.target===overlay)return;
-  const p=point(e,true),s=selection;
-  if(s&&p.x>=s.x&&p.x<s.x+s.w&&p.y>=s.y&&p.y<s.y+s.h)selectionStart(e,p);
+  if((tool!=='select'&&tool!=='lasso')||drawing||selectDrag||resizeDrag||e.button!==0||e.target===overlay)return;
+  const p=point(e,true);
+  if(selectionContains(selection,p.x,p.y))selectionStart(e,p);
   else if(e.target===workspace)deselect();
 });
 
@@ -244,8 +364,8 @@ for(const corner of ['nw','ne','sw','se']){
     stopZoom();
     if(e.button!==0||!selection||drawing||selectDrag||resizeDrag)return;
     e.preventDefault();e.stopPropagation();const p=point(e,true);
-    selectionStart(e,{x:selection.x,y:selection.y});
-    selectDrag.mode='resize';selectDrag.corner=corner;selectDrag.start=p;selectDrag.source=floatingSelection;
+    selectionStart(e,p,'resize');
+    if(selectDrag)selectDrag.corner=corner;
   };
   selectionBounds.append(handle);
 }
@@ -264,8 +384,8 @@ window.addEventListener('keyup',e=>{if(e.key==='Shift'&&drawing&&['rectangle','e
 // Selection context actions operate on the floating pixels, never their background.
 function liftSelection(){
   if(floatingSelection)return floatingSelection;
-  const s=selection,before=snapshot(),pixels=ctx.getImageData(s.x,s.y,s.w,s.h);
-  ctx.clearRect(s.x,s.y,s.w,s.h);const background=snapshot();ctx.putImageData(before,0,0);
+  const s=selection,before=snapshot(),pixels=applyMaskAlpha(ctx.getImageData(s.x,s.y,s.w,s.h),s.mask);
+  punchHole(s);const background=snapshot();ctx.putImageData(before,0,0);
   return floatingSelection={pixels,background,stamp:makeSelectionStamp(pixels)};
 }
 function transformSelection(action,width,height){
@@ -287,8 +407,10 @@ function transformSelection(action,width,height){
     c.putImageData(pixels,0,0);
   }else if(action==='resize')c.drawImage(f.stamp,0,0,w,h);else c.drawImage(f.stamp,0,0);
   const pixels=c.getImageData(0,0,w,h);remember();
-  floatingSelection={pixels,stamp,background:f.background};selection={...s,w,h};
-  ctx.putImageData(f.background,0,0);blendSelection(pixels,s.x,s.y,$('selectionBlend').value,stamp);outline();
+  const mask=transformMask(s.mask,s.w,s.h,action,w,h),path=transformPath(s.path,s.w,s.h,action,w,h);
+  const maskStamp=mask&&mask!==s.mask?makeMaskStamp(mask,w,h):s.maskStamp;
+  floatingSelection={pixels,stamp,background:f.background};selection={...s,w,h,mask,path,maskStamp};
+  ctx.putImageData(f.background,0,0);blendSelection(pixels,s.x,s.y,$('selectionBlend').value,stamp,mask,maskStamp);outline();
 }
 function cropSelection(){
   if(!selection||drawing||selectDrag||resizeDrag)return;
@@ -309,7 +431,7 @@ function closeSelectionMenu(focus=false){contextMenu.hidden=true;if(focus)overla
 for(const [label,shortcut,action]of contextActions){const button=document.createElement('button');button.type='button';button.setAttribute('role','menuitem');const name=document.createElement('span');name.textContent=label;const hint=document.createElement('span');hint.className='menu-shortcut';hint.textContent=shortcut;button.append(name);button.append(hint);button.onclick=()=>{closeSelectionMenu(true);action();};contextMenu.append(button);}
 function openSelectionMenu(e){
   e.preventDefault();if(!selection||drawing||selectDrag||resizeDrag)return;
-  const p=point(e,true),s=selection;if(p.x<s.x||p.x>=s.x+s.w||p.y<s.y||p.y>=s.y+s.h){closeSelectionMenu();return;}
+  const p=point(e,true),s=selection;if(!selectionContains(s,p.x,p.y)){closeSelectionMenu();return;}
   contextMenu.hidden=false;contextMenu.style.left='0px';contextMenu.style.top='0px';
   const bounds=contextMenu.getBoundingClientRect();
   contextMenu.style.left=Math.max(8,Math.min(e.clientX,window.innerWidth-bounds.width-8))+'px';
