@@ -430,7 +430,7 @@ function shiftSelectionPixels(base,w,h,hue,brightness,transparency,mask){
   }
   return new ImageData(data,w,h);
 }
-let colorShift=null,colorShiftFrame=null;
+let colorShift=null,colorShiftFrame=null,colorShiftPos=null,colorShiftDrag=null;
 function colorShiftAmounts(){return {hue:+$('hueShift').value,brightness:+$('brightnessShift').value,transparency:+$('transparencyShift').value}}
 function syncColorShiftLabels(){const a=colorShiftAmounts();$('hueShiftValue').textContent=(a.hue>0?'+':'')+a.hue+'°';$('brightnessShiftValue').textContent=(a.brightness>0?'+':'')+a.brightness+'%';$('transparencyShiftValue').textContent=(a.transparency>0?'+':'')+a.transparency+'%';}
 function previewColorShift(){
@@ -447,7 +447,15 @@ function showColorShift(){
   const priorFloating=floatingSelection,f=liftSelection(),before=snapshot();
   colorShift={before,base:new Uint8ClampedArray(f.pixels.data),background:f.background,priorFloating,w:selection.w,h:selection.h,mask:selection.mask};
   $('hueShift').value=0;$('brightnessShift').value=0;$('transparencyShift').value=0;syncColorShiftLabels();
-  $('colorShiftDialog').returnValue='cancel';$('colorShiftDialog').showModal();$('hueShift').focus();previewColorShift();
+  $('colorShiftDialog').returnValue='cancel';$('colorShiftDialog').showModal();placeColorShiftDialog();$('hueShift').focus();previewColorShift();
+}
+function placeColorShiftDialog(left,top){
+  const d=$('colorShiftDialog');
+  if(left==null)left=colorShiftPos?colorShiftPos.left:(window.innerWidth-d.offsetWidth)/2;
+  if(top==null)top=colorShiftPos?colorShiftPos.top:(window.innerHeight-d.offsetHeight)/2;
+  const maxL=Math.max(8,window.innerWidth-d.offsetWidth-8),maxT=Math.max(8,window.innerHeight-d.offsetHeight-8);
+  left=Math.max(8,Math.min(left,maxL));top=Math.max(8,Math.min(top,maxT));
+  d.style.left=left+'px';d.style.top=top+'px';colorShiftPos={left,top};
 }
 function finishColorShift(apply){
   if(colorShiftFrame){cancelAnimationFrame(colorShiftFrame);colorShiftFrame=null;}
@@ -510,6 +518,18 @@ $('selectionResizeCancel').onclick=()=>$('selectionSizeDialog').close('cancel');
 for(const id of ['hueShift','brightnessShift','transparencyShift'])$(id).oninput=queueColorShift;
 $('colorShiftDialog').addEventListener('close',()=>finishColorShift($('colorShiftDialog').returnValue==='apply'));
 $('colorShiftCancel').onclick=()=>$('colorShiftDialog').close('cancel');
+$('colorShiftDialog').addEventListener('pointerdown',e=>{
+  if(e.button||e.target.closest('input,button,label,output'))return;
+  const r=$('colorShiftDialog').getBoundingClientRect();
+  colorShiftDrag={x:e.clientX-r.left,y:e.clientY-r.top,id:e.pointerId};
+  try{$('colorShiftDialog').setPointerCapture(e.pointerId);}catch(err){}
+  $('colorShiftDialog').classList.add('dragging');
+  e.preventDefault();
+});
+$('colorShiftDialog').addEventListener('pointermove',e=>{if(!colorShiftDrag||e.pointerId!==colorShiftDrag.id)return;placeColorShiftDialog(e.clientX-colorShiftDrag.x,e.clientY-colorShiftDrag.y);});
+function endColorShiftDrag(e){if(!colorShiftDrag||e.pointerId!==colorShiftDrag.id)return;colorShiftDrag=null;$('colorShiftDialog').classList.remove('dragging');}
+$('colorShiftDialog').addEventListener('pointerup',endColorShiftDrag);
+$('colorShiftDialog').addEventListener('pointercancel',endColorShiftDrag);
 resize(960,640);syncColor();setTool('brush');buttons();
 
 })();
