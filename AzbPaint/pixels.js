@@ -32,6 +32,14 @@ function constrainShapeEnd(a,b,shift){
   if(!shift)return b;const dx=b.x-a.x,dy=b.y-a.y,side=Math.max(Math.abs(dx),Math.abs(dy));
   return {x:a.x+(dx<0?-side:side),y:a.y+(dy<0?-side:side)};
 }
+function snapLineEnd(a,b){
+  const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);
+  if(!len)return {x:b.x,y:b.y};
+  const oct=((Math.round(Math.atan2(dy,dx)/(Math.PI/4))%8)+8)%8;
+  const dir=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]][oct];
+  const scale=dir[0]&&dir[1]?len/Math.SQRT2:len;
+  return {x:a.x+dir[0]*scale,y:a.y+dir[1]*scale};
+}
 function paintPixelShape(image,a,b,tool,style,size,color){
   const {width,height,data}=image;
   const x0=Math.floor(a.x),y0=Math.floor(a.y),x1=Math.floor(b.x),y1=Math.floor(b.y);
@@ -65,5 +73,5 @@ function replaceColor(image,target,replacement,tolerance=0,allow=null){
   }
   return changed;
 }
-globalThis.AzbPixels = { floodFill, rgba, hex, parseHex, paintPixelStroke, constrainShapeEnd, paintPixelShape, replaceColor };
+globalThis.AzbPixels = { floodFill, rgba, hex, parseHex, paintPixelStroke, constrainShapeEnd, snapLineEnd, paintPixelShape, replaceColor };
 })();
