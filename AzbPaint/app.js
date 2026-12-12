@@ -10,7 +10,7 @@ const selectionBounds=document.createElement('div');selectionBounds.className='s
 const lassoIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6.5c2.2-2.4 7-2.6 9.2.2 1.8 2.2 2.6 2.4 3.2 4.6.8 2.8-.6 5-2.8 6-2.4 1.1-3.2 3.2-5.8 3.2-2.8 0-4-.8-5.2-2.6-1.4-2 .4-4.4 1.8-6.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2.2 1.8"/></svg>';
 const tools=[['select','⬚','Select','S'],['lasso',lassoIcon,'Lasso','K'],['brush','⌁','Brush','B'],['pencil','✎','Pencil','P'],['eraser','▱','Eraser','E'],['fill','◩','Fill','F'],['replace','◉','Replace Color','G'],['picker','⌾','Picker','I'],['line','╱','Line','L'],['rectangle','□','Rectangle','R'],['ellipse','○','Ellipse','O'],['text','T','Text','T']];
 for(const [id,icon,name,key]of tools){const b=document.createElement('button');b.innerHTML=`<span>${icon}</span>${name}`;b.title=`${name} (${key})`;b.dataset.tool=id;b.onclick=()=>setTool(id);$('tools').append(b);}
-function setTool(t){if(drawing||selectDrag)return;if(t!=='select'&&t!=='lasso')deselect();tool=t;$('replaceOptions').hidden=t!=='replace'&&t!=='fill';document.querySelectorAll('[data-tool]').forEach(b=>{b.classList.toggle('active',b.dataset.tool===t);b.setAttribute('aria-pressed',b.dataset.tool===t)});const hint=t==='select'?'Drag a rectangle; drag inside to move':t==='lasso'?'Drag a freeform shape; release to close it':t==='picker'?'Click to sample RGBA':t==='text'?'Click to place text':t==='fill'?'Click to fill a connected color within the tolerance':t==='replace'?'Click a color to replace it across the image':'Drag to draw';$('status').textContent=`${tools.find(v=>v[0]===t)[2]} · ${hint}`;}
+function setTool(t){if(drawing||selectDrag)return;tool=t;$('replaceOptions').hidden=t!=='replace'&&t!=='fill';document.querySelectorAll('[data-tool]').forEach(b=>{b.classList.toggle('active',b.dataset.tool===t);b.setAttribute('aria-pressed',b.dataset.tool===t)});const hint=t==='select'?'Drag a rectangle; drag inside to move':t==='lasso'?'Drag a freeform shape; release to close it':t==='picker'?'Click to sample RGBA':t==='text'?'Click to place text':t==='fill'?'Click to fill a connected color within the tolerance and any selection':t==='replace'?'Click a color to replace it. A selection limits the change':'Drag to draw';$('status').textContent=`${tools.find(v=>v[0]===t)[2]} · ${hint}`;}
 function syncColor(){const c=colors[selected];$('color').value=hex(c).slice(0,7);$('hex').value=hex(c);['r','g','b','a'].forEach((id,i)=>$(id).value=c[i]);$('alpha').value=c[3];if(document.activeElement!==$('alphaNumber'))$('alphaNumber').value=c[3];colors.forEach((c,i)=>{$(i?'secondaryColor':'primaryColor').style.background=`linear-gradient(${rgba(c)},${rgba(c)}), repeating-conic-gradient(#ddd 0% 25%,white 0% 50%) 0/12px 12px`;$(i?'secondaryColor':'primaryColor').classList.toggle('active',selected===i);});}
 $('primaryColor').onclick=()=>{selected=0;syncColor()};$('secondaryColor').onclick=()=>{selected=1;syncColor()};$('swap').onclick=()=>{colors.reverse();syncColor()};
 $('color').oninput=e=>{colors[selected]=[...parseHex(e.target.value).slice(0,3),colors[selected][3]];syncColor()};
@@ -265,12 +265,28 @@ window.addEventListener('paste',async e=>{
   else $('status').textContent='No image found in the clipboard. Copy an image, then press Ctrl+V.';
 });
 
+function editColorRegion(mode,x,y,color){
+  const tolerance=+$('replaceTolerance').value;
+  if(floatingSelection&&selection){
+    const s=selection,im=floatingSelection.pixels;
+    const allow=(px,py)=>px>=0&&py>=0&&px<s.w&&py<s.h&&(!s.mask||!!s.mask[py*s.w+px]);
+    const changed=mode==='fill'?selectionContains(s,x,y)&&floodFill(im,x-s.x,y-s.y,color,tolerance,allow):replaceColor(im,pixelAt(snapshot(),x,y),color,tolerance,allow);
+    if(!changed)return;
+    remember();floatingSelection.stamp=makeSelectionStamp(im);
+    ctx.putImageData(floatingSelection.background,0,0);
+    blendSelection(im,s.x,s.y,$('selectionBlend').value,floatingSelection.stamp,s.mask,s.maskStamp);
+    return;
+  }
+  const im=snapshot(),allow=selection?(px,py)=>selectionContains(selection,px,py):null;
+  const changed=mode==='fill'?floodFill(im,x,y,color,tolerance,allow):replaceColor(im,pixelAt(im,x,y),color,tolerance,allow);
+  if(changed){remember();ctx.putImageData(im,0,0);}
+}
+function pixelAt(im,x,y){const i=(y*im.width+x)*4;return Array.from(im.data.slice(i,i+4));}
 overlay.oncontextmenu=e=>e.preventDefault();
 overlay.onpointerdown=e=>{stopZoom();if(drawing||selectDrag||![0,2].includes(e.button))return;e.preventDefault();const p=point(e),color=[...colors[e.button===2?1:0]];
   if(tool==='select'||tool==='lasso'){selectionStart(e,p);return}
   if(tool==='picker'){colors[selected]=Array.from(ctx.getImageData(Math.floor(p.x),Math.floor(p.y),1,1).data);syncColor();return}
-  if(tool==='fill'){const im=snapshot();if(floodFill(im,Math.floor(p.x),Math.floor(p.y),color,+$('replaceTolerance').value)){remember();ctx.putImageData(im,0,0)}return}
-  if(tool==='replace'){const im=snapshot(),target=Array.from(im.data.slice((Math.floor(p.y)*im.width+Math.floor(p.x))*4,(Math.floor(p.y)*im.width+Math.floor(p.x))*4+4));if(replaceColor(im,target,color,+$('replaceTolerance').value)){remember();ctx.putImageData(im,0,0)}return}
+  if(tool==='fill'||tool==='replace'){editColorRegion(tool,Math.floor(p.x),Math.floor(p.y),color);return}
   if(tool==='text'){if(!$('text').value)return;remember();ctx.save();ctx.fillStyle=rgba(color);ctx.font=`${Math.max(6,Math.min(300,+$('fontSize').value||36))}px "Segoe UI", sans-serif`;ctx.textBaseline='top';ctx.fillText($('text').value,p.x,p.y);ctx.restore();return}
   remember();drawing={tool,color,shiftKey:e.shiftKey,pixelArt:$('pixelArt').checked,size:tool==='pencil'?1:+$('size').value,style:$('shapeStyle').value,points:[p],before:snapshot()};overlay.setPointerCapture(e.pointerId);renderStroke();
 };

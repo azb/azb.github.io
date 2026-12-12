@@ -1,14 +1,14 @@
 (() => {
-function floodFill(image, x, y, color, tolerance=0) {
+function floodFill(image, x, y, color, tolerance=0, allow=null) {
   const {width:w,height:h,data:d}=image;
-  if(x<0||y<0||x>=w||y>=h)return false;
+  if(x<0||y<0||x>=w||y>=h||allow&&!allow(x,y))return false;
   const start=(y*w+x)*4, target=Array.from(d.slice(start,start+4));
   if(target.every((v,i)=>v===color[i]))return false;
   const seen=new Uint8Array(w*h),stack=[y*w+x];
   const matches=k=>Math.max(Math.abs(d[k]-target[0]),Math.abs(d[k+1]-target[1]),Math.abs(d[k+2]-target[2]),Math.abs(d[k+3]-target[3]))<=tolerance;
-  while(stack.length){const p=stack.pop();if(seen[p])continue;seen[p]=1;const k=p*4;
-    if(!matches(k))continue;
-    d.set(color,k);const px=p%w,py=Math.floor(p/w);
+  while(stack.length){const p=stack.pop();if(seen[p])continue;seen[p]=1;const px=p%w,py=Math.floor(p/w),k=p*4;
+    if(allow&&!allow(px,py)||!matches(k))continue;
+    d.set(color,k);
     if(px>0)stack.push(p-1);if(px<w-1)stack.push(p+1);if(py>0)stack.push(p-w);if(py<h-1)stack.push(p+w);
   }return true;
 }
@@ -55,12 +55,13 @@ function paintPixelShape(image,a,b,tool,style,size,color){
   }
 }
 
-function replaceColor(image,target,replacement,tolerance=0){
-  const data=image.data;let changed=0;
-  for(let i=0;i<data.length;i+=4){
-    if(Math.max(Math.abs(data[i]-target[0]),Math.abs(data[i+1]-target[1]),Math.abs(data[i+2]-target[2]),Math.abs(data[i+3]-target[3]))>tolerance)continue;
-    if(data[i]===replacement[0]&&data[i+1]===replacement[1]&&data[i+2]===replacement[2]&&data[i+3]===replacement[3])continue;
-    data[i]=replacement[0];data[i+1]=replacement[1];data[i+2]=replacement[2];data[i+3]=replacement[3];changed++;
+function replaceColor(image,target,replacement,tolerance=0,allow=null){
+  const data=image.data,w=image.width;let changed=0;
+  for(let i=0,p=0;p<data.length;i++,p+=4){
+    if(allow&&!allow(i%w,Math.floor(i/w)))continue;
+    if(Math.max(Math.abs(data[p]-target[0]),Math.abs(data[p+1]-target[1]),Math.abs(data[p+2]-target[2]),Math.abs(data[p+3]-target[3]))>tolerance)continue;
+    if(data[p]===replacement[0]&&data[p+1]===replacement[1]&&data[p+2]===replacement[2]&&data[p+3]===replacement[3])continue;
+    data[p]=replacement[0];data[p+1]=replacement[1];data[p+2]=replacement[2];data[p+3]=replacement[3];changed++;
   }
   return changed;
 }
