@@ -6,7 +6,7 @@ nav{height:auto;min-height:52px;flex-wrap:wrap}nav label{margin-bottom:0}nav but
 
 footer #dimensions{font-size:inherit;color:#6366f1;padding:3px 8px;border:1px solid #e0e5ee;white-space:nowrap}#dimensionsDialog p{line-height:1.6;color:#6b7588}
 
-.selection-bounds{position:absolute;z-index:2;border:1px dashed #4244bb;outline:1px solid #ffffffb0;pointer-events:none}.selection-bounds[hidden]{display:none}
+.selection-bounds{position:absolute;z-index:2;border:1px dashed #4244bb;outline:1px solid #ffffffb0;pointer-events:none}.selection-bounds[hidden]{display:none}.text-bounds{position:absolute;z-index:6;border:1px solid #6366f1;box-shadow:0 0 0 1px #fff;cursor:move;touch-action:none}.text-bounds[hidden]{display:none}.text-bounds .text-bake{position:absolute;top:-30px;right:0;padding:4px 10px;background:#6366f1;color:#fff;border-radius:6px;font-size:12px;line-height:1.2;cursor:pointer}.text-bounds .text-bake:hover{background:#4f46e5}#bakeText{width:100%;margin:0 0 17px}#bakeText[hidden]{display:none}
 
 .selection-bounds{z-index:5}.selection-handle{pointer-events:auto;border-color:#0f9d92}.selection-handle:hover{background:#b8f3ed}
 
@@ -55,7 +55,7 @@ dialog::backdrop{background:#0009}
 .resize-handle:hover{background:#373452}
 .selection-handle{border-color:#36b5a8}
 .selection-handle:hover{background:#244b4a}
-.selection-bounds{border-color:#7773eb}
+.selection-bounds{border-color:#7773eb}.text-bounds{border-color:#8c88ff;box-shadow:0 0 0 1px #111318}.text-bounds .text-bake{background:#625de6}.text-bounds .text-bake:hover{background:#7771f3}
 .selection-bounds.freeform{border:0;outline:none}
 .resize-outline{border-color:#8c88ff;box-shadow:0 0 0 1px #111318}
 #replaceOptions small{color:var(--ui-dim)}
