@@ -325,6 +325,8 @@ function placeText(p,color){
 }
 function beginTextDrag(e,obj,p){
   selectTextObject(obj.id);
+  const active=document.activeElement;
+  if(active===$('text')||active===$('fontSize'))active.blur();
   textDrag={id:obj.id,pointerId:e.pointerId,startX:p.x,startY:p.y,originX:obj.x,originY:obj.y,changed:false};
   try{e.currentTarget.setPointerCapture(e.pointerId);}catch(err){}
   e.preventDefault();
@@ -342,7 +344,6 @@ function finishTextDrag(e,cancel=false){
   if(obj&&(cancel||!d.changed)){obj.x=d.originX;obj.y=d.originY;}
   if(cancel&&d.changed)history.pop();
   textDrag=null;outline();buttons();
-  if(!cancel&&!d.changed&&obj)$('text').focus({preventScroll:true});
 }
 function bakeActiveText(){
   const obj=selectedText();if(!obj||drawing||selectDrag||textDrag||resizeDrag)return;
