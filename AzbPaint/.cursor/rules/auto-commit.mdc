@@ -1,0 +1,15 @@
+---
+description: Commit and push completed changes without waiting to be asked
+alwaysApply: true
+---
+
+# Auto commit and push
+
+When a requested change is finished and files were modified, commit and push before ending the turn. Do this for later tasks too, without asking again.
+
+- Stage the files that belong to the completed work, including previously untracked project files that are part of the current tree.
+- Skip secrets (`.env`, credentials, keys) and warn instead of committing them.
+- Use the repository's short imperative commit style. Say why the change exists.
+- Push the current branch to its remote. Do not force-push.
+- If there is nothing new to commit, do not create an empty commit.
+- If the commit or push fails, fix it with a new commit. Do not amend unless the git safety rules allow it.
