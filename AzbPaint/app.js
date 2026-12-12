@@ -413,10 +413,11 @@ function transformSelection(action,width,height){
   ctx.putImageData(f.background,0,0);blendSelection(pixels,s.x,s.y,$('selectionBlend').value,stamp,mask,maskStamp);outline();
 }
 function dialogOpen(){return $('newDialog').open||$('dimensionsDialog').open||$('selectionSizeDialog').open||$('colorShiftDialog').open}
-function shiftSelectionPixels(base,w,h,hue,brightness,transparency,mask){
+function shiftSelectionPixels(base,w,h,hue,brightness,transparency,mask,match){
   const data=new Uint8ClampedArray(base),alphaDelta=Math.round(transparency/100*255),valueDelta=brightness/100;
   for(let i=0,p=0;p<data.length;i++,p+=4){
     if(mask&&!mask[i])continue;
+    if(match&&(!match.color||Math.max(Math.abs(data[p]-match.color[0]),Math.abs(data[p+1]-match.color[1]),Math.abs(data[p+2]-match.color[2]))>match.tolerance))continue;
     const r=data[p]/255,g=data[p+1]/255,b=data[p+2]/255,max=Math.max(r,g,b),min=Math.min(r,g,b),d=max-min;
     let hv=0;
     if(d){hv=(max===r?(g-b)/d%6:max===g?(b-r)/d+2:(r-g)/d+4)*60;if(hv<0)hv+=360;}
@@ -431,11 +432,12 @@ function shiftSelectionPixels(base,w,h,hue,brightness,transparency,mask){
   return new ImageData(data,w,h);
 }
 let colorShift=null,colorShiftFrame=null,colorShiftPos=null,colorShiftDrag=null;
-function colorShiftAmounts(){return {hue:+$('hueShift').value,brightness:+$('brightnessShift').value,transparency:+$('transparencyShift').value}}
-function syncColorShiftLabels(){const a=colorShiftAmounts();$('hueShiftValue').textContent=(a.hue>0?'+':'')+a.hue+'°';$('brightnessShiftValue').textContent=(a.brightness>0?'+':'')+a.brightness+'%';$('transparencyShiftValue').textContent=(a.transparency>0?'+':'')+a.transparency+'%';}
+function shiftSourceColor(){const m=$('shiftSourceColor').value.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);return m?[parseInt(m[1],16),parseInt(m[2],16),parseInt(m[3],16)]:null;}
+function colorShiftAmounts(){const limit=$('limitShiftColor').checked;return {hue:+$('hueShift').value,brightness:+$('brightnessShift').value,transparency:+$('transparencyShift').value,limit,tolerance:limit?+$('shiftTolerance').value:0,color:limit?shiftSourceColor():null}}
+function syncColorShiftLabels(){const a=colorShiftAmounts();$('hueShiftValue').textContent=(a.hue>0?'+':'')+a.hue+'°';$('brightnessShiftValue').textContent=(a.brightness>0?'+':'')+a.brightness+'%';$('transparencyShiftValue').textContent=(a.transparency>0?'+':'')+a.transparency+'%';$('shiftToleranceValue').textContent=$('shiftTolerance').value;$('shiftColorMatch').hidden=!a.limit;}
 function previewColorShift(){
   if(!colorShift||!selection)return;
-  const a=colorShiftAmounts(),pixels=shiftSelectionPixels(colorShift.base,colorShift.w,colorShift.h,a.hue,a.brightness,a.transparency,colorShift.mask);
+  const a=colorShiftAmounts(),pixels=shiftSelectionPixels(colorShift.base,colorShift.w,colorShift.h,a.hue,a.brightness,a.transparency,colorShift.mask,a.limit?{color:a.color,tolerance:a.tolerance}:null);
   const stamp=makeSelectionStamp(pixels);
   ctx.putImageData(colorShift.background,0,0);
   blendSelection(pixels,selection.x,selection.y,$('selectionBlend').value,stamp,selection.mask,selection.maskStamp);
@@ -515,7 +517,8 @@ for(const [presetId,widthId,heightId]of [['canvasSizePreset','canvasWidth','canv
 
 $('canvasResizeCancel').onclick=()=>$('dimensionsDialog').close('cancel');
 $('selectionResizeCancel').onclick=()=>$('selectionSizeDialog').close('cancel');
-for(const id of ['hueShift','brightnessShift','transparencyShift'])$(id).oninput=queueColorShift;
+for(const id of ['hueShift','brightnessShift','transparencyShift','shiftTolerance','shiftSourceColor'])$(id).oninput=queueColorShift;
+$('limitShiftColor').onchange=()=>{const was=$('colorShiftDialog').open;syncColorShiftLabels();if(was)placeColorShiftDialog();queueColorShift();};
 $('colorShiftDialog').addEventListener('close',()=>finishColorShift($('colorShiftDialog').returnValue==='apply'));
 $('colorShiftCancel').onclick=()=>$('colorShiftDialog').close('cancel');
 $('colorShiftDialog').addEventListener('pointerdown',e=>{
